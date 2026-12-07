@@ -109,7 +109,7 @@
     <div class="card"><h2>Offers by country</h2><div class="hint">Click a bar to filter</div><div class="chartbox"><canvas id="cCountry"></canvas></div></div>
     <div class="card"><h2>Offers by industry</h2><div class="hint">Click a bar to filter</div><div class="chartbox"><canvas id="cIndustry"></canvas></div></div>
     <div class="card"><h2>Most demanded job categories</h2><div class="hint">People needed · click to filter</div><div class="chartbox"><canvas id="cCategory"></canvas></div></div>
-    <div class="card"><h2>Top hiring companies</h2><div class="hint">Number of offers · click to filter</div><div class="chartbox"><canvas id="cCompany"></canvas></div></div>
+    <div class="card"><h2>Top hiring companies</h2><div class="hint">Number of offers · click to filter · <span id="noName"></span></div><div class="chartbox"><canvas id="cCompany"></canvas></div></div>
     <div class="card"><h2>Longest-running demand</h2><div class="hint">Days between first and last post of the same offer</div><div class="chartbox"><canvas id="cDuration"></canvas></div></div>
     <div class="card"><h2>Where the offers come from</h2><div class="hint">Source · click to filter</div><div class="chartbox"><canvas id="cSource"></canvas></div></div>
   </div>
@@ -239,9 +239,11 @@ function render() {
   barChart('cCountry', countBy(rows, 'country'), 'offers', 'country', 8);
   barChart('cIndustry', countBy(rows, 'industry'), 'offers', 'industry', 10);
   barChart('cCategory', countBy(rows, 'category', r => r.count || 1), 'people needed', 'category', 10);
-  barChart('cCompany', countBy(rows, 'company'), 'offers', 'company', 10);
+  const named = rows.filter(r => !['Not stated', 'Unknown'].includes(r.company));
+  $('noName').textContent = rows.length - named.length ? `${rows.length - named.length} offers did not name the company` : '';
+  barChart('cCompany', countBy(named, 'company'), 'offers', 'company', 10);
   const dur = new Map();
-  for (const r of rows) dur.set(r.company, Math.max(dur.get(r.company) || 0, daysOpen(r)));
+  for (const r of named) dur.set(r.company, Math.max(dur.get(r.company) || 0, daysOpen(r)));
   barChart('cDuration', [...dur.entries()].filter(e => e[1] > 1).sort((a, b) => b[1] - a[1]), 'days', 'company', 10);
   barChart('cSource', countBy(rows, 'source'), 'offers', 'source', 8);
   renderTable(rows);
