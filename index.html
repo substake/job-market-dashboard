@@ -45,6 +45,17 @@
   .active { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
   .chip { background: var(--chip); color: var(--chip-text); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
 
+  .today { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+  .today .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .today h2 { font-size: 16px; margin: 0; }
+  .today .big { font-size: 13px; color: var(--text-secondary); }
+  .today .big b { color: var(--text-primary); font-size: 20px; font-variant-numeric: tabular-nums; margin-right: 4px; }
+  .today .tabs button { border: 1px solid var(--border); background: transparent; color: var(--text-secondary); border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; margin-left: 4px; }
+  .today .tabs button.on { background: var(--series-1); border-color: var(--series-1); color: #fff; }
+  .today .srcs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .today .list { max-height: 330px; overflow: auto; }
+  .today td.time { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-secondary); width: 1%; }
+  .today .empty { color: var(--text-secondary); font-size: 13px; padding: 6px 0; }
   .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 14px; }
   .kpi { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
   .kpi .v { font-size: 26px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
@@ -81,6 +92,16 @@
     <div class="sub" id="updated">Last update: —</div>
   </header>
   <div class="banner" id="sampleBanner" hidden>Preview with <b>simulated sample data</b> — the real dashboard will show the bot's live data.</div>
+
+  <section class="today" aria-label="Today's job offers">
+    <div class="head">
+      <div><h2 id="todayTitle">Today's job offers</h2><div class="big"><b id="todayCount">0</b><span id="todaySub">new offers</span></div></div>
+      <div class="tabs"><button data-day="0" class="on">Today</button><button data-day="1">Yesterday</button></div>
+    </div>
+    <div class="srcs" id="todaySources"></div>
+    <div class="list"><table><thead><tr><th>Time</th><th>Source</th><th>Company</th><th>Position</th><th>Location</th></tr></thead>
+      <tbody id="todayRows"></tbody></table><div class="empty" id="todayEmpty" hidden></div></div>
+  </section>
 
   <div class="filters" role="group" aria-label="Filters">
     <div class="seg" id="range">
@@ -263,10 +284,34 @@ document.querySelectorAll('#tbl th').forEach(th => th.onclick = () => {
 });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
 
+let todayOffset = 0;
+function localDay(offset) {
+  const d = new Date(Date.now() - offset * 864e5);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function renderToday() {
+  const day = localDay(todayOffset);
+  const rows = ALL.filter(j => j.first_seen === day).sort((a, b) => (b.first_time || '').localeCompare(a.first_time || ''));
+  $('todayTitle').textContent = (todayOffset ? "Yesterday's" : "Today's") + ' job offers';
+  $('todayCount').textContent = rows.length;
+  $('todaySub').textContent = `new offers · ${new Date(day).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}`;
+  $('todaySources').innerHTML = countBy(rows, 'source').map(([k, v]) => `<span class="chip">${esc(k)} · ${v}</span>`).join('');
+  $('todayRows').innerHTML = rows.map(r => `<tr><td class="time">${esc(r.first_time || '—')}</td><td class="muted">${esc(r.source)}</td>
+    <td>${esc(r.company)}</td><td>${esc(r.title)}</td><td class="muted">${esc([r.city, r.country].filter(x => x && x !== 'Unknown').join(', '))}</td></tr>`).join('');
+  const last = ALL.reduce((m, j) => j.first_seen > m ? j.first_seen : m, '');
+  $('todayEmpty').hidden = rows.length > 0;
+  $('todayEmpty').textContent = rows.length ? '' : `No new offers ${todayOffset ? 'yesterday' : 'yet today'}.` + (last ? ` Latest offers: ${last}.` : '');
+}
+document.querySelectorAll('.today .tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.today .tabs button').forEach(x => x.classList.toggle('on', x === b));
+  todayOffset = +b.dataset.day; renderToday();
+});
+
 function start(d) {
   ALL = d.jobs || [];
   $('updated').textContent = 'Last update: ' + new Date(d.updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   $('sampleBanner').hidden = !d.sample;
+  renderToday();
   render();
 }
 fetch('data.json', { cache: 'no-store' }).then(r => { if (!r.ok) throw 0; return r.json(); })
