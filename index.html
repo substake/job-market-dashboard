@@ -78,6 +78,24 @@
   .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--chip); color: var(--chip-text); }
   .muted { color: var(--text-secondary); }
   .more { margin-top: 10px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+  .ftoggle { display: none; }
+  @media (max-width: 720px) {
+    .viz-root { padding: 12px; }
+    h1 { font-size: 19px; }
+    .filters { position: static; display: none; flex-direction: column; align-items: stretch; }
+    .filters.open { display: flex; }
+    .filters select, .filters input[type=search] { max-width: none; width: 100%; }
+    .ftoggle { display: block; width: 100%; margin-bottom: 12px; border: 1px solid var(--border); background: var(--surface-1);
+               color: var(--text-primary); border-radius: 10px; padding: 10px; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+    .grid { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: 1fr 1fr; }
+    .today thead { display: none; }
+    .today tr { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+    .today td { border: 0; padding: 1px 0; }
+    .today td.time { grid-row: span 4; padding-top: 2px; }
+    .today td.c-company { font-weight: 600; }
+    .today td.c-source, .today td.c-loc { font-size: 12px; }
+  }
   footer { color: var(--text-secondary); font-size: 12px; text-align: center; padding: 16px 0 4px; }
 </style>
 </head>
@@ -103,7 +121,8 @@
       <tbody id="todayRows"></tbody></table><div class="empty" id="todayEmpty" hidden></div></div>
   </section>
 
-  <div class="filters" role="group" aria-label="Filters">
+  <button class="ftoggle" id="ftoggle" aria-expanded="false">⚙︎ Filters <span id="fcount"></span></button>
+  <div class="filters" role="group" aria-label="Filters" id="filters">
     <div class="seg" id="range">
       <button data-d="7">7 days</button><button data-d="30">30 days</button><button data-d="90">90 days</button><button data-d="0" class="on">All</button>
     </div>
@@ -183,9 +202,9 @@ function filtered() {
     (!q || (j.title + ' ' + j.company).toLowerCase().includes(q)));
 }
 
-function barChart(id, entries, label, filterKey, top = 10) {
+function barChart(id, entries, label, filterKey, top = 10, other = true) {
   let data = entries.slice(0, top);
-  if (entries.length > top) data.push(['Other', entries.slice(top).reduce((s, e) => s + e[1], 0)]);
+  if (other && entries.length > top) data.push(['Other', entries.slice(top).reduce((s, e) => s + e[1], 0)]);
   const cfg = {
     type: 'bar',
     data: { labels: data.map(d => d[0]), datasets: [{ label, data: data.map(d => d[1]),
@@ -246,6 +265,8 @@ function render() {
   const rows = filtered();
   // filter options reflect the other filters
   for (const [k, sel] of Object.entries(F)) fill(sel, [...new Set(ALL.map(j => j[k] || 'Unknown'))].sort());
+  const nAct = Object.values(F).filter(s => s.value).length + ($('fText').value ? 1 : 0) + (rangeDays ? 1 : 0);
+  $('fcount').textContent = nAct ? `(${nAct} active)` : '';
   $('activeChips').innerHTML = Object.entries(F).filter(([, s]) => s.value)
     .map(([k, s]) => `<span class="chip" data-k="${k}">${esc(s.value)} ✕</span>`).join('');
   const people = rows.reduce((s, r) => s + (r.count || 1), 0);
@@ -262,10 +283,10 @@ function render() {
   barChart('cCategory', countBy(rows, 'category', r => r.count || 1), 'people needed', 'category', 10);
   const named = rows.filter(r => !['Not stated', 'Unknown'].includes(r.company));
   $('noName').textContent = rows.length - named.length ? `${rows.length - named.length} offers did not name the company` : '';
-  barChart('cCompany', countBy(named, 'company'), 'offers', 'company', 10);
+  barChart('cCompany', countBy(named, 'company'), 'offers', 'company', 10, false);
   const dur = new Map();
   for (const r of named) dur.set(r.company, Math.max(dur.get(r.company) || 0, daysOpen(r)));
-  barChart('cDuration', [...dur.entries()].filter(e => e[1] > 1).sort((a, b) => b[1] - a[1]), 'days', 'company', 10);
+  barChart('cDuration', [...dur.entries()].filter(e => e[1] > 1).sort((a, b) => b[1] - a[1]), 'days', 'company', 10, false);
   barChart('cSource', countBy(rows, 'source'), 'offers', 'source', 8);
   renderTable(rows);
 }
@@ -278,6 +299,8 @@ Object.values(F).forEach(s => s.onchange = render);
 $('fText').oninput = () => { shown = 60; render(); };
 $('reset').onclick = () => { Object.values(F).forEach(s => s.value = ''); $('fText').value = ''; render(); };
 $('activeChips').onclick = e => { const k = e.target.dataset.k; if (k) { F[k].value = ''; render(); } };
+$('ftoggle').onclick = () => { const f = $('filters'); f.classList.toggle('open');
+  $('ftoggle').setAttribute('aria-expanded', f.classList.contains('open')); };
 $('more').onclick = () => { shown += 100; renderTable(filtered()); };
 document.querySelectorAll('#tbl th').forEach(th => th.onclick = () => {
   sortDir = sortKey === th.dataset.k ? -sortDir : -1; sortKey = th.dataset.k; renderTable(filtered());
@@ -296,8 +319,8 @@ function renderToday() {
   $('todayCount').textContent = rows.length;
   $('todaySub').textContent = `new offers · ${new Date(day).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}`;
   $('todaySources').innerHTML = countBy(rows, 'source').map(([k, v]) => `<span class="chip">${esc(k)} · ${v}</span>`).join('');
-  $('todayRows').innerHTML = rows.map(r => `<tr><td class="time">${esc(r.first_time || '—')}</td><td class="muted">${esc(r.source)}</td>
-    <td>${esc(r.company)}</td><td>${esc(r.title)}</td><td class="muted">${esc([r.city, r.country].filter(x => x && x !== 'Unknown').join(', '))}</td></tr>`).join('');
+  $('todayRows').innerHTML = rows.map(r => `<tr><td class="time">${esc(r.first_time || '—')}</td><td class="muted c-source">${esc(r.source)}</td>
+    <td class="c-company">${esc(r.company)}</td><td>${esc(r.title)}</td><td class="muted c-loc">${esc([r.city, r.country].filter(x => x && x !== 'Unknown').join(', '))}</td></tr>`).join('');
   const last = ALL.reduce((m, j) => j.first_seen > m ? j.first_seen : m, '');
   $('todayEmpty').hidden = rows.length > 0;
   $('todayEmpty').textContent = rows.length ? '' : `No new offers ${todayOffset ? 'yesterday' : 'yet today'}.` + (last ? ` Latest offers: ${last}.` : '');
